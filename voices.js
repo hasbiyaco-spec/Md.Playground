@@ -1,0 +1,2 @@
+// [file, 1 = gaali / political clip (ads on hone par band)]
+window.VOICE_LIST={"hit": [["hit1.mp3", 0], ["hit2.mp3", 0], ["hit3.mp3", 1], ["hit4.mp3", 1], ["hit5.mp3", 0], ["hit6.mp3", 0]], "hurt": [["hurt1.mp3", 1], ["hurt2.mp3", 1], ["hurt3.mp3", 0], ["hurt4.mp3", 0], ["hurt5.mp3", 1], ["hurt6.mp3", 1]], "kill": [["kill1.mp3", 0], ["kill2.mp3", 0], ["kill3.mp3", 0], ["kill4.mp3", 1], ["kill5.mp3", 0]], "head": [["head1.mp3", 0]], "death": [["death1.mp3", 0], ["death2.mp3", 0], ["death3.mp3", 0], ["death4.mp3", 0]]};

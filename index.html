@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="description" content="MD.PlayGround - 3-map action game, play online with a friend. Creator: MD.Hasim">
+<meta name="mobile-web-app-capable" content="yes">
+<title>MD.PlayGround | Creator: MD.Hasim</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="screen" id="splash">
+  <div class="logo">MD.<span>PlayGround</span></div>
+  <p class="creator">Creator : MD.Hasim</p>
+  <button class="pulse">TAP TO START</button>
+  <p class="small">Sound on • Hold your phone sideways (landscape)</p>
+</div>
+
+<div class="screen hide" id="menu">
+  <div class="logo sm">MD.<span>PlayGround</span></div>
+  <p class="creator">Creator : MD.Hasim</p>
+  <p>Village → Road Trip → Desert Night → Chase → <b>The Don's Fort</b> → Trophy 🏆</p>
+  <div>Difficulty: <b id="dv">60%</b><br><input type="range" id="diff" min="20" max="100" step="10" value="60"></div>
+  <div class="row"><button id="solo">▶ Play Solo</button><button id="online" class="green">👥 Play with a Friend (Online)</button></div>
+  <button class="alt" id="help">How to Play</button>
+  <div class="ad"></div>
+  <p class="small"><a href="privacy.html">Privacy Policy</a></p>
+</div>
+
+<div class="screen hide" id="howto">
+  <h2>How to Play</h2>
+  <p>🕹️ Left thumb: move • 🎯 Right side: drag to aim and fire<br>
+  M24 / Kar98 / Grenade: drag, then <b>release</b><br>✚ medkit • ⟳ reload • green border = best gun for this distance<br>
+  🚗 In the car: steer up/down on the left, <b>tap</b> enemies to shoot. Ramming them = kill!<br>
+  👥 Online: Player 1 drives, Player 2 shoots. If your partner falls, stand next to them to revive.<br>
+  PC: WASD, mouse, 1-5, R, H</p>
+  <button id="howback">OK</button>
+</div>
+
+<div class="screen hide" id="lobby">
+  <h2>👥 2 Player Online</h2>
+  <div class="row"><button id="mkroom" class="green">Create Room</button></div>
+  <div id="roombox" class="hide"><p>Send this code to your friend:</p><div id="code"></div><button class="alt" id="share">🔗 Share Link</button></div>
+  <div class="row"><input id="joincode" inputmode="numeric" maxlength="4" placeholder="4-digit code"><button id="join">Join</button></div>
+  <p id="netmsg"></p>
+  <button class="alt" id="lobback">◀ Back</button>
+</div>
+
+<div class="screen hide" id="pause">
+  <h2 id="ptitle">PAUSE</h2><button id="resume">Resume</button>
+  <div class="row"><button class="alt" id="vbtn">Meme voice: ON</button><button class="alt" id="sbtn">Sound: ON</button><button class="alt" id="quit">Main menu</button></div>
+</div>
+
+<div class="screen hide dim" id="over">
+  <h2 id="ot">💀 GAME OVER</h2><p id="os"></p>
+  <div class="row"><button id="retry">↻ Retry this map</button><button class="alt" id="ohome">Main menu</button></div>
+  <div class="ad"></div>
+</div>
+
+<div class="screen hide clear" id="win">
+  <div class="row"><button id="again">Play Again</button><button class="alt" id="whome">Main menu</button></div>
+  <div class="ad"></div>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/voices.js"></script>
+<script src="js/ads.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/net.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/render.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

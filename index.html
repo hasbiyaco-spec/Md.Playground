@@ -74,7 +74,7 @@ input#joincode::placeholder{font-size:13px}
   <h2>👥 2 Player Online</h2>
   <div class="row"><button id="mkroom" class="green">Create Room</button></div>
   <div id="roombox" class="hide"><p>Send this code to your friend:</p><div id="code"></div><button class="alt" id="share">🔗 Share Link</button></div>
-  <div class="row"><input id="joincode" inputmode="numeric" maxlength="4" placeholder="4-digit code"><button id="join">Join</button></div>
+  <div class="row"><input id="joincode" inputmode="numeric" maxlength="6" placeholder="6-digit code"><button id="join">Join</button></div>
   <p id="netmsg"></p>
   <button class="alt" id="lobback">◀ Back</button>
 </div>
@@ -268,41 +268,104 @@ const Sound=(()=>{
 </script>
 <script>
 'use strict';
-// 2-player online link over WebRTC (PeerJS free cloud server only introduces the two phones)
+// 2-player online. Both phones talk through a free public MQTT relay over secure WebSocket.
+// This works on mobile data too (no direct phone-to-phone connection needed).
 const Net=(()=>{
-  const LIB='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',PREFIX='mdplayground-v1-';
-  let peer=null,conn=null,cb={},timer=null;
-  function lib(){
-    if(window.Peer)return Promise.resolve();
-    return new Promise((ok,no)=>{const s=document.createElement('script');s.src=LIB;s.onload=ok;s.onerror=()=>{s.remove();no(new Error('Could not load the online library. Check your internet.'))};document.head.appendChild(s)});
+  const RELAYS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+  const enc=new TextEncoder(),dec=new TextDecoder();
+  let cur=null;                       // the active session
+  const str=s=>{const b=enc.encode(s);return[b.length>>8,b.length&255,...b]};
+  function packet(type,head,payload){
+    let len=head.length+(payload?payload.length:0);const l=[];
+    do{let d=len%128;len=Math.floor(len/128);l.push(len?d|128:d)}while(len);
+    const out=new Uint8Array(1+l.length+head.length+(payload?payload.length:0));
+    out.set([type,...l,...head]);if(payload)out.set(payload,1+l.length+head.length);return out;
   }
-  const why=e=>({'peer-unavailable':'Room code not found. Ask your friend for a new one.','network':'Could not reach the server. Check your internet.','browser-incompatible':'This browser does not support online play. Use Chrome.'}[e.type]||'Connection error: '+(e.type||e.message));
-  function wire(c){
-    conn=c;
-    c.on('open',()=>{clearTimeout(timer);cb.open&&cb.open()});
-    c.on('data',d=>cb.data&&cb.data(d));
-    c.on('close',()=>{if(conn===c){conn=null;cb.close&&cb.close()}});
-    c.on('error',e=>cb.error&&cb.error(why(e)));
+  // open one relay socket, subscribe to `topic`; calls ready() after the subscription is confirmed
+  function socket(s,relay,ready,fail){
+    let ws,buf=new Uint8Array(0),ok=false,done=false;
+    try{ws=new WebSocket(RELAYS[relay],'mqtt')}catch(e){return fail()}
+    ws.binaryType='arraybuffer';s.ws=ws;
+    const dead=()=>{if(done)return;done=true;clearTimeout(t);clearInterval(ping);try{ws.close()}catch(e){}
+      if(cur!==s||s.ws!==ws)return; if(!ok)fail();else s.retry=setTimeout(()=>reconnect(s),800)};
+    const t=setTimeout(dead,6000);
+    const ping=setInterval(()=>{if(ws.readyState===1)ws.send(new Uint8Array([0xC0,0]))},15000);
+    ws.onopen=()=>ws.send(packet(0x10,[...str('MQTT'),4,2,0,30],new Uint8Array(str('mdpg'+Math.random().toString(36).slice(2,12)))));
+    ws.onclose=ws.onerror=dead;
+    ws.onmessage=e=>{
+      const inc=new Uint8Array(e.data),all=new Uint8Array(buf.length+inc.length);all.set(buf);all.set(inc,buf.length);buf=all;
+      for(;;){
+        let i=1,len=0,mul=1,d;
+        do{if(i>=buf.length)return;d=buf[i++];len+=(d&127)*mul;mul*=128}while(d&128);
+        if(buf.length<i+len)return;
+        const type=buf[0]>>4,body=buf.subarray(i,i+len);buf=buf.slice(i+len);
+        if(type===2)ws.send(packet(0x82,[0,1,...str(s.listen),0]));
+        else if(type===9){ok=true;clearTimeout(t);ready()}
+        else if(type===3){const n=body[0]<<8|body[1];let m;try{m=JSON.parse(dec.decode(body.subarray(2+n)))}catch(_){continue}if(cur===s&&m)s.on(m)}
+      }
+    };
   }
-  async function host(handlers){
-    close();cb=handlers;await lib();
-    const code=String(1000+Math.random()*9000|0);
-    peer=new window.Peer(PREFIX+code);
-    peer.on('open',()=>cb.code&&cb.code(code));
-    peer.on('connection',c=>{if(conn){c.on('open',()=>{c.send({t:'full'});setTimeout(()=>c.close(),300)});return}wire(c)});
-    peer.on('error',e=>{if(e.type==='unavailable-id')return host(handlers);cb.error&&cb.error(why(e))});
+  function reconnect(s){if(cur!==s)return;socket(s,s.relay,()=>{},()=>{s.retry=setTimeout(()=>reconnect(s),2000)})}
+  function publish(s,d){
+    const ws=s.ws;if(!ws||ws.readyState!==1)return;
+    ws.send(packet(0x30,str(s.talk),enc.encode(JSON.stringify(d,(k,v)=>typeof v==='number'?Math.round(v*100)/100:v))));
   }
-  async function join(code,handlers){
-    close();cb=handlers;await lib();
-    peer=new window.Peer();
-    peer.on('open',()=>wire(peer.connect(PREFIX+code,{reliable:true})));
-    peer.on('error',e=>{clearTimeout(timer);cb.error&&cb.error(why(e))});
-    timer=setTimeout(()=>cb.error&&cb.error('Could not connect. Try with both players on WiFi (some mobile networks block it).'),15000);
+  const topic=(code,side)=>`mdplayground/v2/${code}/${side}`;
+  function linkUp(s){
+    s.up=true;s.seen=Date.now();clearTimeout(s.timer);
+    s.beat=setInterval(()=>{publish(s,{t:'ping',id:s.peer});if(Date.now()-s.seen>25000)drop(s)},2000);
+    s.cb.open&&s.cb.open();
   }
-  function close(){clearTimeout(timer);const p=peer;conn=null;peer=null;cb={};p&&p.destroy()}
+  function drop(s){
+    if(cur!==s||!s.up)return;s.up=false;clearInterval(s.beat);
+    const cb=s.cb;if(s.isHost)s.peer=null;cb.close&&cb.close();
+  }
+  async function host(cb){
+    close();const s=cur={cb,isHost:true,up:false,peer:null};
+    const tryRelay=r=>{
+      if(cur!==s)return;
+      if(r>=RELAYS.length)return cb.error&&cb.error('Could not reach the online server. Check your internet and try again.');
+      // first digit of the code says which relay the room is on
+      const code=String(r+1)+String(10000+Math.random()*90000|0);
+      s.relay=r;s.listen=topic(code,'h');s.talk=topic(code,'g');let told=false;
+      s.on=m=>{
+        if(m.t==='hello'){
+          if(s.peer&&s.peer!==m.id)return publish(s,{t:'full',id:m.id});
+          s.peer=m.id;publish(s,{t:'welcome',id:m.id});if(!s.up)linkUp(s);
+        }else if(m.id===s.peer&&s.up){s.seen=Date.now();if(m.t==='bye')drop(s);else if(m.t==='data')cb.data&&cb.data(m.d)}
+      };
+      socket(s,r,()=>{if(!told){told=true;cb.code&&cb.code(code)}},()=>tryRelay(r+1));
+    };
+    tryRelay(0);
+  }
+  async function join(code,cb){
+    close();const r=+code[0]-1;
+    if(!/^\d{6}$/.test(code)||!RELAYS[r])return cb.error&&cb.error('Wrong room code. Check it and try again.');
+    const id=Math.random().toString(36).slice(2,10),s=cur={cb,isHost:false,up:false,peer:id,relay:r,listen:topic(code,'g'),talk:topic(code,'h')};
+    let hello=null;
+    s.on=m=>{
+      if(m.id!==id)return;
+      if(!s.up){if(m.t==='welcome'){clearInterval(hello);linkUp(s)}else if(m.t==='full'){clearInterval(hello);clearTimeout(s.timer);cb.data&&cb.data({t:'full'})}return}
+      s.seen=Date.now();if(m.t==='bye')drop(s);else if(m.t==='data')cb.data&&cb.data(m.d);
+    };
+    const say=()=>{if(cur===s&&!s.up)publish(s,{t:'hello',id})};
+    socket(s,r,()=>{if(!hello){say();hello=s.hello=setInterval(say,1500)}},()=>{clearTimeout(s.timer);cb.error&&cb.error('Could not reach the online server. Check your internet and try again.')});
+    s.timer=setTimeout(()=>{clearInterval(hello);cb.error&&cb.error('Room not found. Ask the host to keep the game open, then check the code.')},25000);
+  }
+  function close(){
+    const s=cur;if(!s)return;
+    if(s.up)publish(s,{t:'bye',id:s.peer});
+    cur=null;clearTimeout(s.timer);clearTimeout(s.retry);clearInterval(s.beat);clearInterval(s.hello);
+    try{s.ws&&s.ws.close()}catch(e){}
+  }
+  // coming back from WhatsApp etc: reconnect at once if the phone dropped the socket
+  addEventListener('visibilitychange',()=>{const s=cur;if(!document.hidden&&s&&s.ws&&s.ws.readyState>1){clearTimeout(s.retry);reconnect(s)}});
+  addEventListener('pagehide',()=>{if(cur&&cur.up)publish(cur,{t:'bye',id:cur.peer})});
   return{host,join,close,
-    send(d){if(conn&&conn.open){if(conn.dataChannel&&conn.dataChannel.bufferedAmount>200000&&d.t==='s'&&!d.ev.length)return;conn.send(d)}},
-    get connected(){return!!(conn&&conn.open)}};
+    send(d){const s=cur;if(!s||!s.up)return;
+      if(s.ws&&s.ws.bufferedAmount>60000&&d.t==='s'&&!d.ev.length)return;   // slow network: skip a frame
+      publish(s,{t:'data',id:s.peer,d})},
+    get connected(){return!!(cur&&cur.up)}};
 })();
 </script>
 <script>
@@ -950,7 +1013,7 @@ function handle(e){
 function syncPhase(){
   const S=Sim.S;if(!S||S.phase===curPhase)return;curPhase=S.phase;
   if(S.phase==='over'){
-    $('os').innerHTML=`Score: <b>${S.score}</b> • ${S.drive?'Your car was destroyed!':LEVELS[S.level].name}`;
+    $('os').innerHTML=`Score: <b>${S.score|0}</b> • ${S.drive?'Your car was destroyed!':LEVELS[S.level].name}`;
     $('retry').classList.toggle('hide',mode==='guest');if(mode==='guest')$('os').innerHTML+='<br>Waiting for the host to restart...';
     setTimeout(()=>{if(Sim.S&&Sim.S.phase==='over'){app='over';show('over')}},1200);
   }else if(S.phase==='win'){app='game';show(null);setTimeout(()=>{if(Sim.S&&Sim.S.phase==='win'){show('win');$('again').classList.toggle('hide',mode==='guest')}},5000)}
@@ -1013,7 +1076,7 @@ function hostHandlers(){
   };
 }
 function joinRoom(code){
-  if(!/^\d{4}$/.test(code)){$('netmsg').textContent='Enter the 4-digit code';return}
+  if(!/^\d{6}$/.test(code)){$('netmsg').textContent='Enter the 6-digit code';return}
   $('netmsg').textContent='Connecting...';
   Net.join(code,{
     open:()=>{mode='guest';me=1;Sim.S=null;curPhase='';inp=Sim.emptyInput();guestLast=performance.now();$('netmsg').textContent='Connected! Starting the game...'},
@@ -1095,7 +1158,7 @@ let lastFire=0,firedAt=0;
 
 /* ---------- UI ---------- */
 function goFull(){if(!matchMedia('(pointer:coarse)').matches)return;try{const p=document.documentElement.requestFullscreen?.();p&&p.then(()=>screen.orientation?.lock?.('landscape').catch(()=>{})).catch(()=>{})}catch(e){}}
-$('splash').onclick=()=>{Sound.init();goFull();const j=new URLSearchParams(location.search).get('join');if(j&&/^\d{4}$/.test(j)){app='menu';show('lobby');$('joincode').value=j;joinRoom(j)}else{app='menu';show('menu')}};
+$('splash').onclick=()=>{Sound.init();goFull();const j=new URLSearchParams(location.search).get('join');if(j&&/^\d{6}$/.test(j)){app='menu';show('lobby');$('joincode').value=j;joinRoom(j)}else{app='menu';show('menu')}};
 $('diff').oninput=e=>{diff=e.target.value/100;$('dv').textContent=e.target.value+'%'};
 $('solo').onclick=()=>{goFull();mode='solo';me=0;startGame(1)};
 $('online').onclick=()=>{app='menu';show('lobby');$('netmsg').textContent='';$('roombox').classList.add('hide')};
@@ -1119,11 +1182,11 @@ function tick(dt){
     readInput();
     if(mode==='guest'){
       guestStep(dt);
-      if((sendT+=dt)>1/30){sendT=0;Net.send({t:'i',in:inp})}
+      if((sendT+=dt)>1/20){sendT=0;Net.send({t:'i',in:inp})}
     }else{
       const paused=mode==='solo'&&app==='pause'||adBusy;
       if(!paused){S.players[me].in=inp;Sim.step(dt);drain();syncPhase()}
-      if(mode==='host'&&(sendT+=dt)>1/20){sendT=0;Net.send({t:'s',s:snapshot(),ev:netEv});netEv=[]}
+      if(mode==='host'&&(sendT+=dt)>1/12){sendT=0;Net.send({t:'s',s:snapshot(),ev:netEv});netEv=[]}
     }
   }
   tickFx(dt);
